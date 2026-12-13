@@ -225,6 +225,8 @@ import com.metrolist.shared.constants.SonosphereUsernameKey
 import com.metrolist.shared.constants.SpeedDialArtworkRefreshTimesKey
 import com.metrolist.shared.constants.SpeedDialSurprisePinnedKey
 import com.metrolist.shared.constants.SponsorBlockEnabledKey
+import com.metrolist.shared.constants.SponsorBlockMusicVideoCategoriesKey
+import com.metrolist.shared.constants.SponsorBlockMusicVideosEnabledKey
 import com.metrolist.shared.constants.SupportPromptDismissedKey
 import com.metrolist.shared.constants.SupportPromptLaunchThresholdKey
 import com.metrolist.shared.constants.SupportPromptLaunchesKey
@@ -254,6 +256,7 @@ import com.metrolist.shared.model.PlaylistPickerSort
 import com.metrolist.shared.model.PlaylistSongSort
 import com.metrolist.shared.model.SortDirection
 import com.metrolist.shared.playback.SleepTimerDefaults
+import com.metrolist.shared.playback.sponsorblock.DEFAULT_SPONSORBLOCK_MUSIC_VIDEO_CATEGORIES
 import com.metrolist.shared.update.ReleaseVersion
 import com.metrolist.shared.youtube.playback.PlaybackNetworkState
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
@@ -544,6 +547,8 @@ class Settings(
     var crossfadeGapless by preference(true)
     var audioOffloadFailedBuild by preference(AudioOffloadFailedBuildKey, "")
     var sponsorBlockEnabled by preference(SponsorBlockEnabledKey, false)
+    var sponsorBlockMusicVideosEnabled by preference(SponsorBlockMusicVideosEnabledKey, false)
+    var sponsorBlockMusicVideoCategories by preference(SponsorBlockMusicVideoCategoriesKey, DEFAULT_SPONSORBLOCK_MUSIC_VIDEO_CATEGORIES)
     var skipSilence by preference(false)
     var skipSilenceInstant by preference(false)
     var keepPausedOnSongChange by preference(KeepPausedOnSongChangeKey, false)

@@ -59,7 +59,6 @@ import com.metrolist.shared.equalizer.AudioSpectrumMeter
 import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isLive
-import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.playback.MusicQueue
 import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.playback.PlaybackFailure
@@ -86,6 +85,7 @@ import com.metrolist.shared.playback.playbackFailureCategoryFromSabr
 import com.metrolist.shared.playback.playbackNormalizationGain
 import com.metrolist.shared.playback.playbackOutputGain
 import com.metrolist.shared.playback.songsShareAlbum
+import com.metrolist.shared.playback.sponsorblock.sponsorBlockSettings
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
@@ -1173,7 +1173,7 @@ class ExoPlaybackPlayer(
                                             currentResource?.let(TokenlessStreamRenewal::needsRenewal) == true &&
                                                 positionMs < TokenlessStreamRenewal.RENEW_AFTER_MEDIA_MS
                                         ) ||
-                                        (Settings.shared.sponsorBlockEnabled && currentSongValue?.isPodcast == true)
+                                        Settings.shared.sponsorBlockSettings.categoriesFor(currentSongValue).isNotEmpty()
                                 )
                         val pollIntervalMs =
                             playbackPollIntervalMs(

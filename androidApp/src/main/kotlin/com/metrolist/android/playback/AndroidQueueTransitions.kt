@@ -22,6 +22,7 @@ import com.metrolist.shared.playback.playbackCrossfadeDurationMs
 import com.metrolist.shared.playback.playbackCrossfadeGains
 import com.metrolist.shared.playback.playbackCrossfadeProgress
 import com.metrolist.shared.playback.songsShareAlbum
+import com.metrolist.shared.playback.sponsorblock.keepsCrossfadeSwapForSponsorBlock
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.SongMetadataState
@@ -586,11 +587,11 @@ internal class AndroidQueueTransitions(
                 val startPositionMs = player.getRealtimePositionMs()
                 var progress = if (crossfadeCompletionGuard.hasConsumedCompletion) 1f else 0f
                 // The incoming song becomes current once it is audible; the outgoing player only fades out.
-                // Podcast SponsorBlock skips seek the current episode, which would cut the fade short, so a fade from or into
-                // an episode keeps the swap at the fade's end.
+                // SponsorBlock skips seek the current song, which would cut the fade short, so a fade from or into a podcast
+                // episode or a song with SponsorBlock skipping keeps the swap at the fade's end.
                 if (player.canFadeOutAfterPromotion &&
-                    player.currentSong.value?.isPodcast != true &&
-                    !nextSong.isPodcast &&
+                    !player.currentSong.value.keepsCrossfadeSwapForSponsorBlock() &&
+                    !nextSong.keepsCrossfadeSwapForSponsorBlock() &&
                     expectedInstanceId == player.currentPlaybackInstanceId &&
                     player.swapToPreloadedQueueNext(
                         token,

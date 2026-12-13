@@ -144,6 +144,7 @@ import com.metrolist.shared.playback.isMediaTransportFailure
 import com.metrolist.shared.playback.observePlaybackCheckpoints
 import com.metrolist.shared.playback.shouldSkipAfterPlaybackFailure
 import com.metrolist.shared.playback.sponsorblock.observeSponsorBlockSkipping
+import com.metrolist.shared.playback.sponsorblock.sponsorBlockSettings
 import com.metrolist.shared.scrobble.ScrobbleManager
 import com.metrolist.shared.scrobble.ScrobbleSessions
 import com.metrolist.shared.settings.AutomotiveSongPlaybackMode
@@ -1621,16 +1622,20 @@ class MusicService :
                 currentPosition = player.currentPosition,
                 duration = player.duration,
                 isPlaying = player.isPlaying,
-                enabled = snapshotFlow { Settings.shared.sponsorBlockEnabled },
+                settings = snapshotFlow { Settings.shared.sponsorBlockSettings },
                 canSeek = {
-                    Settings.shared.sponsorBlockEnabled && !castManager.state.value.isConnected &&
+                    Settings.shared.sponsorBlockSettings.enabled && !castManager.state.value.isConnected &&
                         !AndroidListenTogetherManager.isGuestPlaybackLocked && !AndroidDeviceConnect.manager.remote.isActive
                 },
                 seekTo = { position ->
                     updatePendingRestorePosition(position)
                     player.seekTo(position, PlaybackSeekSource("sponsorblock"))
                 },
-                onSkipped = { PlaybackSnackbarEvents.emit(getString(R.string.sponsorblock_skipped)) },
+                onSkipped = { song ->
+                    PlaybackSnackbarEvents.emit(
+                        getString(if (song.isPodcast) R.string.sponsorblock_skipped else R.string.sponsorblock_skipped_music_video),
+                    )
+                },
             )
         }
         serviceScope.launch {

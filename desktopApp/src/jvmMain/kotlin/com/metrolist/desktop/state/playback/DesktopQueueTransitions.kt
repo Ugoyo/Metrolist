@@ -6,6 +6,7 @@ import com.metrolist.shared.playback.MusicPlayer
 import com.metrolist.shared.playback.MusicQueue
 import com.metrolist.shared.playback.PlaybackCrossfadeSkip
 import com.metrolist.shared.playback.playbackCrossfadeGains
+import com.metrolist.shared.playback.sponsorblock.keepsCrossfadeSwapForSponsorBlock
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.CoroutineScope
@@ -258,9 +259,10 @@ internal class DesktopQueueTransitions(
             return
         }
         // The incoming song becomes current as soon as it starts; the outgoing player then fades out on its own clock.
-        // Podcast SponsorBlock skips seek the current episode, which would cut the fade short, so a fade from or into an
-        // episode keeps the swap at the fade's end.
-        if (!pendingEof && crossfadeSkip.value == null && originalSong?.isPodcast != true && !next.isPodcast &&
+        // SponsorBlock skips seek the current song, which would cut the fade short, so a fade from or into a podcast episode
+        // or a song with SponsorBlock skipping keeps the swap at the fade's end.
+        if (!pendingEof && crossfadeSkip.value == null && !originalSong.keepsCrossfadeSwapForSponsorBlock() &&
+            !next.keepsCrossfadeSwapForSponsorBlock() &&
             player.swapToNext(
                 token,
                 resource,

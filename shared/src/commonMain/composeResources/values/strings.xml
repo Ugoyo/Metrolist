@@ -5539,6 +5539,22 @@
     <string name="sponsorblock_podcasts">SponsorBlock (podcasts)</string>
     <string name="sponsorblock_podcasts_description">Skip sponsors, self-promotion and interaction reminders in podcast episodes only. (https://sponsor.ajay.app)</string>
     <string name="sponsorblock_skipped">Skipped promotional segment</string>
+    <!-- Translators: Playback setting title. SponsorBlock is a product name; keep it untranslated. -->
+    <string name="sponsorblock_music_videos">SponsorBlock (music videos)</string>
+    <!-- Translators: Description of the SponsorBlock music video setting. Album tracks are songs without a video. -->
+    <string name="sponsorblock_music_videos_description">Skip the selected segments in music videos. Album tracks are not affected. (https://sponsor.ajay.app)</string>
+    <!-- Translators: SponsorBlock category toggle: spoken or other non-music parts of a music video. -->
+    <string name="sponsorblock_category_music_offtopic">Non-music parts</string>
+    <!-- Translators: SponsorBlock category toggle: paid sponsor reads. -->
+    <string name="sponsorblock_category_sponsor">Sponsors</string>
+    <!-- Translators: SponsorBlock category toggle: the creator promoting their own merchandise, channels or other work. -->
+    <string name="sponsorblock_category_selfpromo">Self-promotion</string>
+    <!-- Translators: SponsorBlock category toggle: intro animations and intermissions without content. -->
+    <string name="sponsorblock_category_intro">Intros</string>
+    <!-- Translators: SponsorBlock category toggle: credits and end cards. -->
+    <string name="sponsorblock_category_outro">Outros and end cards</string>
+    <!-- Translators: Message shown after a SponsorBlock segment in a music video was skipped. -->
+    <string name="sponsorblock_skipped_music_video">Skipped SponsorBlock segment</string>
     <string name="episode_played">Played</string>
     <string name="lastfm_service_error">Last.fm sign-in is unavailable. Please try again later.</string>
     <string name="crash_logs" translatable="false">Crash logs</string>

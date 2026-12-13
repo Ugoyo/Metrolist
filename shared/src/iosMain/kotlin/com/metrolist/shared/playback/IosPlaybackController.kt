@@ -34,6 +34,7 @@ import com.metrolist.shared.deviceconnect.DeviceConnectRemote
 import com.metrolist.shared.deviceconnect.sameDcQueue
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.sponsorblock_skipped
+import com.metrolist.shared.generated.resources.sponsorblock_skipped_music_video
 import com.metrolist.shared.listentogether.ListenTogetherManager
 import com.metrolist.shared.listentogether.PlaybackReadiness
 import com.metrolist.shared.listentogether.listenTogetherControls
@@ -50,6 +51,7 @@ import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.selectRadioQueueChip
 import com.metrolist.shared.playback.QUEUE_SOURCE_AUTO_MIX
 import com.metrolist.shared.playback.sponsorblock.observeSponsorBlockSkipping
+import com.metrolist.shared.playback.sponsorblock.sponsorBlockSettings
 import com.metrolist.shared.scrobble.ScrobbleManager
 import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
@@ -1220,16 +1222,20 @@ internal class IosPlaybackController(
                 currentPosition = player.currentPosition,
                 duration = player.duration,
                 isPlaying = player.isPlaying,
-                enabled = snapshotFlow { Settings.shared.sponsorBlockEnabled },
+                settings = snapshotFlow { Settings.shared.sponsorBlockSettings },
                 canSeek = {
-                    Settings.shared.sponsorBlockEnabled && !guestLocked && !castOwnsPlayback && !isFollowingDeviceConnect.value &&
+                    Settings.shared.sponsorBlockSettings.enabled && !guestLocked && !castOwnsPlayback && !isFollowingDeviceConnect.value &&
                         presentationState.value.castState.status == CastConnectionStatus.DISCONNECTED &&
                         !player.queueTransitionPending && !player.crossfadeTransitionPending &&
                         pendingPlayback.value == null &&
                         player.currentPlaybackResource.value?.videoId == player.currentSong.value?.id
                 },
                 seekTo = { position -> seekToAutomatic(position) },
-                onSkipped = { PlaybackSnackbarEvents.emit(Res.string.sponsorblock_skipped) },
+                onSkipped = { song ->
+                    PlaybackSnackbarEvents.emit(
+                        if (song.isPodcast) Res.string.sponsorblock_skipped else Res.string.sponsorblock_skipped_music_video,
+                    )
+                },
                 onSegmentStartsChanged = player::setSponsorBlockSegmentStarts,
                 currentPositionMs = player::currentPositionMs,
             )

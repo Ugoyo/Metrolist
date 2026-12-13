@@ -15,6 +15,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import com.metrolist.shared.generated.resources.*
+import com.metrolist.shared.playback.sponsorblock.parseSponsorBlockMusicVideoCategories
+import com.metrolist.shared.playback.sponsorblock.sponsorBlockMusicVideoCategoryOptions
 import com.metrolist.shared.settings.KeepScreenOnMode
 import com.metrolist.shared.settings.LoudnessLevel
 import com.metrolist.shared.settings.ResumeOnOpenMode
@@ -24,6 +26,7 @@ import com.metrolist.shared.utils.formatPlaybackPitch
 import com.metrolist.shared.utils.formatPlaybackSpeed
 import com.metrolist.shared.utils.playbackPitchToSemitones
 import com.metrolist.shared.utils.semitonesToPlaybackPitch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
@@ -100,6 +103,27 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
                 description = stringResource(Res.string.sponsorblock_podcasts_description),
                 checked = settings.sponsorBlockEnabled,
             ) { settings.sponsorBlockEnabled = it }
+            switch(
+                id = "sponsorBlockMusicVideosEnabled",
+                title = stringResource(Res.string.sponsorblock_music_videos),
+                description = stringResource(Res.string.sponsorblock_music_videos_description),
+                checked = settings.sponsorBlockMusicVideosEnabled,
+            ) { settings.sponsorBlockMusicVideosEnabled = it }
+            if (settings.sponsorBlockMusicVideosEnabled) {
+                val selectedCategories = parseSponsorBlockMusicVideoCategories(settings.sponsorBlockMusicVideoCategories)
+                sponsorBlockMusicVideoCategoryOptions.forEach { category ->
+                    switch(
+                        id = "sponsorBlockMusicVideoCategory.$category",
+                        title = stringResource(sponsorBlockCategoryTitle(category)),
+                        checked = category in selectedCategories,
+                    ) { checked ->
+                        settings.sponsorBlockMusicVideoCategories =
+                            sponsorBlockMusicVideoCategoryOptions
+                                .filter { if (it == category) checked else it in selectedCategories }
+                                .joinToString(",")
+                    }
+                }
+            }
             switch(
                 id = "skipSilence",
                 title = stringResource(Res.string.skip_silence),
@@ -437,3 +461,12 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
         }
     }
 }
+
+private fun sponsorBlockCategoryTitle(category: String): StringResource =
+    when (category) {
+        "sponsor" -> Res.string.sponsorblock_category_sponsor
+        "selfpromo" -> Res.string.sponsorblock_category_selfpromo
+        "intro" -> Res.string.sponsorblock_category_intro
+        "outro" -> Res.string.sponsorblock_category_outro
+        else -> Res.string.sponsorblock_category_music_offtopic
+    }

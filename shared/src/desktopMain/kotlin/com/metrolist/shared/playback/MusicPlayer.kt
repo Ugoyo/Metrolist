@@ -23,7 +23,7 @@ import com.metrolist.shared.playback.ffmpeg.isAudioOutputUnavailable
 import com.metrolist.shared.playback.playbackFailureCategoryFromSabr
 import com.metrolist.shared.playback.sponsorblock.SponsorBlockClient
 import com.metrolist.shared.playback.sponsorblock.SponsorBlockSegment
-import com.metrolist.shared.playback.sponsorblock.canSkipPodcastSegments
+import com.metrolist.shared.playback.sponsorblock.sponsorBlockSettings
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
@@ -469,14 +469,9 @@ class MusicPlayer(
         }
 
         scope.launch {
-            combine(currentSong, snapshotFlow { settings.sponsorBlockEnabled }) { song, enabled -> song to enabled }
-                .collectLatest { (song, enabled) ->
-                    val segments =
-                        if (canSkipPodcastSegments(song, enabled)) {
-                            SponsorBlockClient.shared.segments(song, enabled)
-                        } else {
-                            emptyList()
-                        }
+            combine(currentSong, snapshotFlow { settings.sponsorBlockSettings }) { song, sponsorBlock -> song to sponsorBlock }
+                .collectLatest { (song, sponsorBlock) ->
+                    val segments = SponsorBlockClient.shared.segments(song, sponsorBlock)
                     synchronized(playerLock) {
                         sponsorBlockSampling = song?.id to segments
                         sampleChanges.trySend(Unit)

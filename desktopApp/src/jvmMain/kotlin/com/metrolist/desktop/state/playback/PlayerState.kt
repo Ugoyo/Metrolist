@@ -53,6 +53,7 @@ import com.metrolist.shared.generated.resources.playback_error_track_not_found
 import com.metrolist.shared.generated.resources.playback_error_track_unavailable
 import com.metrolist.shared.generated.resources.playback_error_unable_to_play_link
 import com.metrolist.shared.generated.resources.sponsorblock_skipped
+import com.metrolist.shared.generated.resources.sponsorblock_skipped_music_video
 import com.metrolist.shared.model.AlbumTiny
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.MUSIC_VIDEO_TYPE_LIVE
@@ -98,6 +99,7 @@ import com.metrolist.shared.playback.shouldPlayAfterSongChange
 import com.metrolist.shared.playback.shouldSkipAfterPlaybackFailure
 import com.metrolist.shared.playback.songsShareAlbum
 import com.metrolist.shared.playback.sponsorblock.observeSponsorBlockSkipping
+import com.metrolist.shared.playback.sponsorblock.sponsorBlockSettings
 import com.metrolist.shared.scrobble.ScrobbleManager
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.ResumeOnOpenMode
@@ -1416,14 +1418,15 @@ object PlayerState {
                 currentPosition = player.currentPosition,
                 duration = player.duration,
                 isPlaying = player.isPlaying,
-                enabled = snapshotFlow { Settings.shared.sponsorBlockEnabled },
+                settings = snapshotFlow { Settings.shared.sponsorBlockSettings },
                 canSeek = {
-                    Settings.shared.sponsorBlockEnabled && !castManager.state.value.isConnected &&
+                    Settings.shared.sponsorBlockSettings.enabled && !castManager.state.value.isConnected &&
                         !isListenTogetherGuest() && !deviceConnect.isFollowing
                 },
                 seekTo = { seekToPosition(it, userAction = false) },
-                onSkipped = {
-                    scope.launch { AppState.snackbarHostState.showSnackbar(getString(Res.string.sponsorblock_skipped)) }
+                onSkipped = { song ->
+                    val message = if (song.isPodcast) Res.string.sponsorblock_skipped else Res.string.sponsorblock_skipped_music_video
+                    scope.launch { AppState.snackbarHostState.showSnackbar(getString(message)) }
                 },
             )
         }
