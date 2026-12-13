@@ -72,7 +72,13 @@ val Settings.sponsorBlockSettings: SponsorBlockSettings
 
 /** Podcast episodes always keep the crossfade swap at the fade's end; other songs only while SponsorBlock can skip in them. */
 fun SongItem?.keepsCrossfadeSwapForSponsorBlock(): Boolean =
-    this != null && (isPodcast || Settings.shared.sponsorBlockSettings.categoriesFor(this).isNotEmpty())
+    this != null &&
+        (
+            isPodcast ||
+                Settings.shared.sponsorBlockSettings
+                    .categoriesFor(this)
+                    .isNotEmpty()
+        )
 
 internal data class SponsorBlockSegment(
     val startMs: Long,

@@ -1173,7 +1173,9 @@ class ExoPlaybackPlayer(
                                             currentResource?.let(TokenlessStreamRenewal::needsRenewal) == true &&
                                                 positionMs < TokenlessStreamRenewal.RENEW_AFTER_MEDIA_MS
                                         ) ||
-                                        Settings.shared.sponsorBlockSettings.categoriesFor(currentSongValue).isNotEmpty()
+                                        Settings.shared.sponsorBlockSettings
+                                            .categoriesFor(currentSongValue)
+                                            .isNotEmpty()
                                 )
                         val pollIntervalMs =
                             playbackPollIntervalMs(
