@@ -11,6 +11,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.net.toUri
 import coil3.Image
 import coil3.disk.DiskCache
@@ -106,12 +107,17 @@ class MediaArtworkProvider : ContentProvider() {
     ): ParcelFileDescriptor {
         if (mode != "r" || uri.path != "/artwork") throw FileNotFoundException()
         val caller = callingPackage
-        // A null caller is an in-process call, not a binder request from another app.
-        if (caller != null && caller != context?.packageName && caller !in allowedPackages && !isSystemMediaUi()) {
-            throw SecurityException()
-        }
         val key = uri.getQueryParameter("key") ?: throw FileNotFoundException()
         val currentUrl = currentArtwork?.takeIf { it.first == key }?.second
+        // A null caller is an in-process call, not a binder request from another app.
+        if (caller != null &&
+            caller != context?.packageName &&
+            caller !in allowedPackages &&
+            !isSystemMediaUi() &&
+            !(currentUrl != null && canReadActiveSessions(caller))
+        ) {
+            throw SecurityException()
+        }
         val url =
             currentUrl
                 ?: synchronized(approvedArtwork) { approvedArtwork[key] }
@@ -221,6 +227,11 @@ class MediaArtworkProvider : ContentProvider() {
     // System UI reads session metadata artwork without connecting as a Media3 controller.
     private fun isSystemMediaUi(): Boolean =
         context?.checkCallingPermission(Manifest.permission.MEDIA_CONTENT_CONTROL) == PackageManager.PERMISSION_GRANTED
+
+    // Notification listeners, such as Android Auto showing playback for an app it does not browse,
+    // read the active session's metadata without connecting, so they already see the current cover.
+    private fun canReadActiveSessions(caller: String): Boolean =
+        context?.let { caller in NotificationManagerCompat.getEnabledListenerPackages(it) } == true
 
     override fun getType(uri: Uri): String = "image/*"
 
