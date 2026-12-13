@@ -1,0 +1,93 @@
+# Fork-only workflow (Ugoyo/Metrolist). Never part of an upstream PR branch.
+# Upstream CI runs on Blacksmith runners, which forks cannot use.
+# Usage: gh workflow run fork-apk.yml -R Ugoyo/Metrolist -f ref=<branch> [-f checks=true]
+name: Fork APK
+run-name: Fork APK ${{ inputs.ref }}${{ inputs.checks && ' + checks' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA of Ugoyo/Metrolist to build
+        required: true
+      checks:
+        description: Also run lintDebug, ktlintCheck and the unit tests, like upstream CI
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out ${{ inputs.ref }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/node_modules /opt/ghc /usr/local/.ghcup || true
+          df -h /
+
+      - name: Prepare CI Gradle
+        uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: fork-android-debug-${{ inputs.checks && 'checks' || 'apk' }}
+          persist-configuration-cache: 'false'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          accept-android-sdk-licenses: false
+          packages: ''
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: android --sdk="$ANDROID_HOME" --no-metrics sdk install platform-tools < <(yes)
+
+      - name: Shared debug key
+        shell: bash
+        env:
+          KEY_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEY_B64" | base64 -d > ~/.android/debug.keystore
+          fi
+
+      - name: Build
+        shell: bash
+        env:
+          CHECKS: ${{ inputs.checks }}
+        run: |
+          set -euo pipefail
+          tasks=(':androidApp:assembleDebug')
+          if [ "$CHECKS" = "true" ]; then
+            tasks+=(':androidApp:lintDebug' ':androidApp:testDebugUnitTest' ':shared:testAndroidHostTest' ':androidApp:ktlintCheck')
+          fi
+          ./gradlew "${tasks[@]}" --no-daemon --max-workers="$(nproc)" \
+            "-Dorg.gradle.jvmargs=-Xmx10g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrolist-debug-apk
+          path: androidApp/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            androidApp/build/reports/
+            shared/build/reports/
+          if-no-files-found: ignore
+          retention-days: 7
