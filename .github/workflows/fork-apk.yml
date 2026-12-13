@@ -67,9 +67,12 @@ jobs:
           CHECKS: ${{ inputs.checks }}
         run: |
           set -euo pipefail
-          tasks=(':androidApp:assembleDebug')
+          # Upstream added store flavors (standard/foss) in #6125; older branches have none.
+          if grep -q 'create("standard")' androidApp/build.gradle.kts; then v=StandardDebug; else v=Debug; fi
+          echo "Variant: $v"
+          tasks=(":androidApp:assemble$v")
           if [ "$CHECKS" = "true" ]; then
-            tasks+=(':androidApp:lintDebug' ':androidApp:testDebugUnitTest' ':shared:testAndroidHostTest' ':androidApp:ktlintCheck')
+            tasks+=(":androidApp:lint$v" ":androidApp:test${v}UnitTest" ':shared:testAndroidHostTest' ':androidApp:ktlintCheck')
           fi
           ./gradlew "${tasks[@]}" --no-daemon --max-workers="$(nproc)" \
             "-Dorg.gradle.jvmargs=-Xmx10g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
@@ -78,7 +81,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: metrolist-debug-apk
-          path: androidApp/build/outputs/apk/debug/*.apk
+          path: |
+            androidApp/build/outputs/apk/debug/*.apk
+            androidApp/build/outputs/apk/standard/debug/*.apk
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload reports
