@@ -1,0 +1,212 @@
+# Fork-only workflow (Ugoyo/Metrolist). Never part of an upstream PR branch.
+# Simulates an HTTPS-inspecting network on a Windows runner: a test root CA in the Windows root
+# store and a local HTTPS server whose certificate it signed. A small diagnostic class, compiled
+# here only, drives the app's own sharedOkHttpClient and default SSLContext on the JVM and as a
+# GraalVM native image built with the app's pinned GraalVM.
+# Usage: gh workflow run fork-windows-trust-sim.yml -R Ugoyo/Metrolist -f ref=<branch>
+name: Fork Windows trust simulation
+run-name: Fork Windows trust simulation ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA of Ugoyo/Metrolist to test
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-windows-native
+  cancel-in-progress: false
+
+jobs:
+  simulate:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Set the simulation directory
+        shell: bash
+        run: echo "SIM=$(cygpath -m "$RUNNER_TEMP")/trust-sim" >> "$GITHUB_ENV"
+
+      - name: Check out ${{ inputs.ref }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Prepare desktop FFmpeg
+        uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: windows-x86_64
+
+      - name: Prepare CI Gradle
+        uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: fork-desktop-native-windows-x64
+          cache-read-only: 'true'
+          persist-configuration-cache: 'false'
+
+      - name: Cache verified GraalVM archives
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.tool_cache }}/metrolist-graalvm/archives
+          key: graalvm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/graalvm-pins.json', 'scripts/desktop-native-image/toolchain.py') }}
+
+      - name: Install pinned GraalVM
+        shell: bash
+        run: |
+          python scripts/desktop-native-image/toolchain.py --platform windows-x64 \
+            --cache "$RUNNER_TOOL_CACHE/metrolist-graalvm/archives" \
+            --destination "$RUNNER_TOOL_CACHE/metrolist-graalvm/current"
+
+      - name: Export the desktop runtime classpath
+        shell: bash
+        run: |
+          mkdir -p "$SIM"
+          cat > "$SIM/classpath.init.gradle" <<'EOF'
+          gradle.projectsEvaluated {
+              def desktop = gradle.rootProject.project(':desktopApp')
+              def runtime = desktop.configurations.getByName('jvmRuntimeClasspath')
+              desktop.tasks.register('trustSimClasspath') {
+                  dependsOn(runtime)
+                  doLast {
+                      new File(System.getenv('SIM'), 'classpath.txt').text = runtime.files.collect { it.absolutePath.replace('\\', '/') }.join(File.pathSeparator)
+                  }
+              }
+          }
+          EOF
+          ./gradlew -I "$SIM/classpath.init.gradle" :desktopApp:trustSimClasspath --no-daemon --no-build-cache --no-configuration-cache
+
+      - name: Compile the diagnostic class
+        shell: bash
+        run: |
+          mkdir -p "$SIM/src" "$SIM/classes"
+          cat > "$SIM/src/TrustSim.java" <<'EOF'
+          import com.metrolist.shared.network.SharedHttpKt;
+          import com.metrolist.shared.network.WindowsTrustStore;
+          import com.metrolist.shared.utils.LogBridge;
+          import java.net.URL;
+          import java.util.concurrent.Callable;
+          import javax.net.ssl.HttpsURLConnection;
+          import kotlin.Unit;
+          import okhttp3.OkHttpClient;
+          import okhttp3.Request;
+          import okhttp3.Response;
+
+          /** Arguments: ok:<url> must load, pkix:<url> must fail certificate validation, through both clients. */
+          public final class TrustSim {
+              public static void main(String[] args) {
+                  LogBridge.INSTANCE.setSink((level, tag, message, error) -> {
+                      System.out.println("[" + level + "] [" + tag + "] " + message + (error == null ? "" : " " + error));
+                      return Unit.INSTANCE;
+                  });
+                  System.out.println("javax.net.ssl.trustStore=" + System.getProperty("javax.net.ssl.trustStore"));
+                  WindowsTrustStore.INSTANCE.installAsDefault();
+                  OkHttpClient client = SharedHttpKt.getSharedOkHttpClient();
+                  int mismatches = 0;
+                  for (String arg : args) {
+                      boolean expectOk = arg.startsWith("ok:");
+                      String url = arg.substring(arg.indexOf(':') + 1);
+                      mismatches += check("OkHttp", url, expectOk, () -> {
+                          try (Response response = client.newCall(new Request.Builder().url(url).build()).execute()) {
+                              return "HTTP " + response.code();
+                          }
+                      });
+                      mismatches += check("HttpsURLConnection", url, expectOk, () -> {
+                          HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
+                          connection.setConnectTimeout(15000);
+                          connection.setReadTimeout(15000);
+                          try {
+                              return "HTTP " + connection.getResponseCode();
+                          } finally {
+                              connection.disconnect();
+                          }
+                      });
+                  }
+                  System.out.println(mismatches == 0 ? "RESULT PASS" : "RESULT FAIL (" + mismatches + ")");
+                  System.exit(mismatches == 0 ? 0 : 1);
+              }
+
+              private static int check(String name, String url, boolean expectOk, Callable<String> call) {
+                  try {
+                      String result = call.call();
+                      System.out.println((expectOk ? "as expected" : "UNEXPECTED") + ": " + name + " " + url + " -> " + result);
+                      return expectOk ? 0 : 1;
+                  } catch (Exception error) {
+                      boolean pkix = false;
+                      for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+                          pkix |= String.valueOf(cause.getMessage()).contains("PKIX path building failed");
+                      }
+                      boolean asExpected = !expectOk && pkix;
+                      System.out.println((asExpected ? "as expected" : "UNEXPECTED") + ": " + name + " " + url + " -> " + error);
+                      return asExpected ? 0 : 1;
+                  }
+              }
+          }
+          EOF
+          # Argument files keep the long classpath under the Windows command-line limit.
+          printf '%s\n' -cp "\"$SIM/classes;$(cat "$SIM/classpath.txt")\"" > "$SIM/cp.args"
+          printf '%s\n' -J-Xmx10g --no-fallback -march=compatibility --enable-url-protocols=http,https \
+            -cp "\"$SIM/classes;$(cat "$SIM/classpath.txt")\"" -o "$SIM/trustsim" TrustSim > "$SIM/native-image.args"
+          "$GRAALVM_HOME/bin/javac.exe" "@$SIM/cp.args" -d "$SIM/classes" "$SIM/src/TrustSim.java"
+
+      - name: Build the diagnostic native image
+        shell: pwsh
+        run: |
+          & "$env:GRAALVM_HOME\bin\native-image.cmd" "@$env:SIM/native-image.args"
+          if ($LASTEXITCODE -ne 0) { throw 'native-image failed' }
+
+      - name: Create a test root CA and a localhost certificate it signs
+        shell: pwsh
+        run: |
+          $root = New-SelfSignedCertificate -Type Custom -Subject 'CN=Metrolist trust simulation root' `
+            -KeyUsage CertSign, CRLSign, DigitalSignature -KeyUsageProperty Sign -KeyExportPolicy Exportable `
+            -TextExtension @('2.5.29.19={critical}{text}ca=1&pathlength=0') -HashAlgorithm sha256 -KeyLength 2048 `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+          $server = New-SelfSignedCertificate -Type SSLServerAuthentication -Subject 'CN=localhost' -DnsName localhost `
+            -Signer $root -KeyExportPolicy Exportable -HashAlgorithm sha256 -CertStoreLocation Cert:\CurrentUser\My `
+            -NotAfter (Get-Date).AddDays(1)
+          Export-Certificate -Cert $root -FilePath "$env:SIM\root.cer" | Out-Null
+          # LocalMachine\Root avoids the interactive confirmation of CurrentUser\Root; Windows lists it in the
+          # current user's root store, which is what Windows-ROOT reads.
+          Import-Certificate -FilePath "$env:SIM\root.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          $password = ConvertTo-SecureString -String 'trust-sim' -Force -AsPlainText
+          Export-PfxCertificate -Cert $server -FilePath "$env:SIM\server.pfx" -Password $password `
+            -CryptoAlgorithmOption AES256_SHA256 -ChainOption EndEntityCertOnly | Out-Null
+          Get-ChildItem Cert:\CurrentUser\Root | Where-Object Subject -eq 'CN=Metrolist trust simulation root' |
+            ForEach-Object { "Visible in CurrentUser\Root: $($_.Thumbprint)" }
+
+      - name: Run the simulation
+        shell: bash
+        run: |
+          openssl pkcs12 -in "$SIM/server.pfx" -passin pass:trust-sim -nodes -out "$SIM/server.pem"
+          cat > "$SIM/server.py" <<'EOF'
+          import http.server, ssl, sys
+          context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          context.load_cert_chain(sys.argv[1])
+          server = http.server.ThreadingHTTPServer(('127.0.0.1', 8443), http.server.SimpleHTTPRequestHandler)
+          server.socket = context.wrap_socket(server.socket, server_side=True)
+          server.serve_forever()
+          EOF
+          # The server runs in this step so it lives as long as the checks.
+          (cd "$SIM/src" && python "$SIM/server.py" "$SIM/server.pem" > "$SIM/server.log" 2>&1) &
+          sleep 5
+          status=0
+          echo "::group::JVM with the change"
+          "$GRAALVM_HOME/bin/java.exe" "@$SIM/cp.args" TrustSim ok:https://localhost:8443/ ok:https://music.youtube.com/ || status=1
+          echo "::endgroup::"
+          echo "::group::Native image with the change"
+          "$SIM/trustsim.exe" ok:https://localhost:8443/ ok:https://music.youtube.com/ || status=1
+          echo "::endgroup::"
+          # An explicit trust store turns the Windows roots off, which leaves the JDK default trust of the code before the change.
+          echo "::group::Native image with the JDK roots only"
+          "$SIM/trustsim.exe" "-Djavax.net.ssl.trustStore=$GRAALVM_HOME/lib/security/cacerts" \
+            pkix:https://localhost:8443/ ok:https://music.youtube.com/ || status=1
+          echo "::endgroup::"
+          echo "::group::Server log"
+          cat "$SIM/server.log"
+          echo "::endgroup::"
+          exit $status
