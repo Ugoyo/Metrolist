@@ -1,0 +1,116 @@
+# Fork-only workflow (Ugoyo/Metrolist). Never part of an upstream PR branch.
+# Builds the native (GraalVM) Windows x64 portable ZIP on a GitHub-hosted runner,
+# following reusable-desktop-native.yml, which upstream runs on Blacksmith runners.
+# Usage: gh workflow run fork-windows-native.yml -R Ugoyo/Metrolist -f ref=<branch>
+name: Fork Windows native
+run-name: Fork Windows native ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA of Ugoyo/Metrolist to build
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-windows-native
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      NATIVE_PLATFORM: windows-x64
+      NATIVE_WORK: ''
+    steps:
+      - name: Set native output directory
+        shell: bash
+        run: echo "NATIVE_WORK=$RUNNER_TEMP/r6-native-image" >> "$GITHUB_ENV"
+
+      - name: Check out ${{ inputs.ref }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Prepare desktop FFmpeg
+        uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: windows-x86_64
+
+      - name: Prepare CI Gradle
+        uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: fork-desktop-native-windows-x64
+          cache-read-only: 'true'
+          persist-configuration-cache: 'false'
+
+      - name: Generate installer icons
+        uses: ./.github/actions/generate-icons
+
+      - name: Cache verified GraalVM archives
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.tool_cache }}/metrolist-graalvm/archives
+          key: graalvm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/graalvm-pins.json', 'scripts/desktop-native-image/toolchain.py') }}
+
+      - name: Install pinned GraalVM
+        shell: bash
+        run: |
+          python scripts/desktop-native-image/toolchain.py --platform "$NATIVE_PLATFORM" \
+            --cache "$RUNNER_TOOL_CACHE/metrolist-graalvm/archives" \
+            --destination "$RUNNER_TOOL_CACHE/metrolist-graalvm/current"
+          mkdir -p "$NATIVE_WORK/evidence"
+
+      - name: Set up Windows login helper SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: metro-wv2-helper/global.json
+
+      - name: Build Windows login helper
+        shell: pwsh
+        run: |
+          dotnet publish metro-wv2-helper/metro-wv2-helper.csproj --configuration Release --runtime win-x64 --self-contained true --output desktopApp/src/desktopMain/resources/windows -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:PublishReadyToRun=true
+          if ($LASTEXITCODE -ne 0) { throw 'Windows login helper build failed' }
+
+      - name: Prepare native application inputs
+        shell: bash
+        run: |
+          ./gradlew -I scripts/desktop-native-image/prepare.init.gradle \
+            -PnativeExperimentDir="$NATIVE_WORK" -Pmetrolist.sourceRevision="$(git rev-parse HEAD)" -Pmetrolist.debug=false \
+            :desktopApp:prepareNativeImage --no-daemon --no-build-cache --no-configuration-cache
+
+      - name: Build native image with Serial GC and Os
+        shell: bash
+        run: |
+          python scripts/desktop-native-image/native_image.py --platform "$NATIVE_PLATFORM" \
+            --work "$NATIVE_WORK" --graalvm "$GRAALVM_HOME" --agent "$NATIVE_WORK/agent"
+
+      - name: Look for SunMSCAPI in the executable
+        shell: bash
+        run: |
+          exe="$(find "$NATIVE_WORK/image" -name Metrolist.exe | head -1)"
+          # Informational only: class and library names that appear when the provider is in the image.
+          for marker in 'sun.security.mscapi.CKeyStore$ROOT' 'sun.security.mscapi.SunMSCAPI' sunmscapi; do
+            echo "$marker: $(grep -c -a -F "$marker" "$exe" || true)"
+          done
+
+      - name: Package native tester
+        id: package
+        shell: bash
+        run: |
+          python scripts/desktop-native-image/package.py --platform "$NATIVE_PLATFORM" \
+            --image "$NATIVE_WORK/image" --output "$NATIVE_WORK/packages"
+
+      - name: Upload native package
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrolist-windows-x64-native-portable
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          retention-days: 7
