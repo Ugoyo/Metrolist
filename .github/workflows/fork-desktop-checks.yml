@@ -1,0 +1,57 @@
+# Fork-only workflow (Ugoyo/Metrolist). Never part of an upstream PR branch.
+# Runs the shared desktop tests and ktlint, following reusable-desktop-verify.yml,
+# which upstream runs on Blacksmith runners.
+# Usage: gh workflow run fork-desktop-checks.yml -R Ugoyo/Metrolist -f ref=<branch>
+name: Fork desktop checks
+run-name: Fork desktop checks ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA of Ugoyo/Metrolist to check
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-desktop-checks-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Check out ${{ inputs.ref }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Prepare desktop FFmpeg
+        uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: linux-x86_64
+
+      - name: Prepare CI Gradle
+        uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: fork-desktop-checks
+          persist-configuration-cache: 'false'
+          cache-read-only: 'false'
+
+      - name: Install desktop runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2t64 libdrm2 libegl1 libfontconfig1 libfreetype6 libgl1 \
+            libpulse0 libva-drm2 libva2 libx11-6 libxcb-shm0
+
+      - name: Shared desktop tests and ktlint
+        env:
+          JAVA_TOOL_OPTIONS: -Djava.awt.headless=true
+          GRADLE_OPTS: >-
+            -Dorg.gradle.jvmargs="-XX:MaxRAMPercentage=60.0 -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+        run: ./gradlew :shared:ktlintCheck :shared:desktopTest --no-daemon -Pmetrolist.sourceRevision=
