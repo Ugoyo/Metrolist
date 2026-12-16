@@ -78,6 +78,13 @@ jobs:
           dotnet publish metro-wv2-helper/metro-wv2-helper.csproj --configuration Release --runtime win-x64 --self-contained true --output desktopApp/src/desktopMain/resources/windows -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:PublishReadyToRun=true
           if ($LASTEXITCODE -ne 0) { throw 'Windows login helper build failed' }
 
+      - name: Bundle PO token sidecar
+        # Same step as reusable-desktop-native.yml, on branches that have the action.
+        if: hashFiles('.github/actions/bundle-pot-sidecar/action.yml') != ''
+        uses: ./.github/actions/bundle-pot-sidecar
+        with:
+          asset: bgutil-pot-windows-x86_64.exe
+
       - name: Prepare native application inputs
         shell: bash
         run: |
@@ -106,6 +113,12 @@ jobs:
         run: |
           python scripts/desktop-native-image/package.py --platform "$NATIVE_PLATFORM" \
             --image "$NATIVE_WORK/image" --output "$NATIVE_WORK/packages"
+
+      - name: List packaged PO token sidecar
+        shell: bash
+        env:
+          PACKAGE: ${{ steps.package.outputs.path }}
+        run: python -c "import sys, zipfile; [print(i.filename, i.file_size) for i in zipfile.ZipFile(sys.argv[1]).infolist() if 'bgutil' in i.filename or 'licenses/' in i.filename]" "$PACKAGE"
 
       - name: Upload native package
         uses: actions/upload-artifact@v4
